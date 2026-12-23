@@ -26,11 +26,11 @@ const tv = new THREE.Vector3(), tq = new THREE.Quaternion(), tq3 = new THREE.Qua
 const FULL = 'Комната полная: в ней уже 5 человек';
 export async function connect(code, sc, status) {
   scene = sc; status('Подключаюсь…'); code = (code || 'BANAN').toUpperCase(); G.myId = uid() + uid(); G.isHost = true; claim = false; gotWorld = 0; since = Date.now(); G.guestIn = 0; known = new Map(); wire?.close();
-  let line = null; G.joinT = jt = Date.now(); connect.full = false; try { line = await roomLine(code) || await peerLine(code, status); } catch (e) { connect.full = e.message === 'full'; status(connect.full ? FULL : 'Не удалось подключиться: ' + (e.message || e)); return false; }
+  let line = null; G.joinT = jt = Date.now(); connect.full = connect.mute = false; try { line = await roomLine(code) || await peerLine(code, status, !!G.pub); } catch (e) { connect.full = e.message === 'full'; connect.mute = /не отвечает/.test(e.message || ''); status(connect.full ? FULL : 'Не удалось подключиться: ' + (e.message || e)); return false; }
   if (line.room) { const t0 = performance.now(); while (!line.up() && !line.why() && performance.now() - t0 < 9000) await new Promise(r => setTimeout(r, 120)); if (!line.up()) { line.close(); status('Нет связи с комнатой. Зайди в Claude под своим аккаунтом. Другу нужен свой аккаунт и личное приглашение от тебя: «Поделиться» → его почта.'); return false; } }
   if (line.room) { await new Promise(r => setTimeout(r, 1300)); if (line.cards().filter(c => c.v === 3).length >= MAX) { line.close(); connect.full = true; status(FULL); return false; } }
-  wire = new Wire(line, G.myId); if (!line.adm) { const q = signedLine(wire, code, () => [...G.peers.keys()]); line.adm = q; line.boss = q.boss; } G.wire = wire;
-  wire.hear('s', w => { if (G.isHost) return; applyWorld(w); known = flat(); gotWorld = 1; G.onFriendWorld?.(); });
+  line.onfull = () => { connect.full = true; G.onRoomFull?.(); }; wire = new Wire(line, G.myId); if (!line.adm) { const q = signedLine(wire, code, () => [...G.peers.keys()]); line.adm = q; line.boss = q.boss; } G.wire = wire;
+  wire.hear('s', w => { if (G.isHost) return; const n = G.homeI, mine = n > 0 && (gotWorld || G.pub) ? [G.world.lockers['h' + n], G.world.plants['hp' + n]] : []; applyWorld(w); known = flat(); gotWorld = 1; if (mine[0] && !G.world.lockers['h' + n]) setObj('lockers', 'h' + n, mine[0]); if (mine[1] && !G.world.plants['hp' + n]) setObj('plants', 'hp' + n, mine[1]); G.onFriendWorld?.(); });
   wire.hear('d', (d, from) => { if (!G.isHost && !gotWorld) return; applyDiff(d); void from; });
   wire.hear('o', d => { if (!G.isHost && !gotWorld) return; applyObj(...d); });
   wire.hear('a', (d, from) => { if (G.isHost) hostAction({ ...d, from }); });

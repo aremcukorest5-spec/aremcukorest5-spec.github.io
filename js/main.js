@@ -38,7 +38,7 @@ import { buildGroundMap, initGfx, drawShadows } from './gfx.js';
 import { lamps, propAt } from './world.js';
 import { closePanel } from './ui.js';
 import { connect, disconnect, netTick, newCode, MAX } from './net.js';
-import { findPublic } from './wire.js';
+import { findPublic, crowd } from './wire.js';
 import { pubSave, pubLoad, rebase } from './priv.js';
 import { updateHomes, resetHome } from './homes.js';
 import { mouth } from './face.js';
@@ -163,10 +163,17 @@ const joinRoom = async code => { if (!G.net) { const ok = await connect(code, sc
 G.myLevel = myLevel; let pubBusy = false; const DONE = { intro: 1, brad: 1, key: 1, letter: 1, bribe: 1, dadstory: 1, doc2: 1, mum2: 1, dad: 1 };
 function pubGame() { const d = pubLoad(); G.pub = 1; applyGame(null); resetHome(); if (d?.inv) { takeInv(d.inv); for (const k in d.per || {}) G.world[k] = d.per[k]; G.player.armor = d.armor || 0; } G.world.story = { i: idx('free'), on: 1, f: { ...DONE }, v: 2 }; G.world.ordersOn ??= true; G.waypoint = null; for (const it of d?.late || []) addItem(it); ensureMyJoint(); refreshOwned(); G.onInv?.(); G.beltDirty = 1; G.welcomed = true; }
 G.goPublic = async (say = () => { }) => { if (pubBusy || G.net) return false; pubBusy = true; const back = current(); if (G.started) save(); try { if (canTalk() && !micOn() && (!G.inVR || G.app)) { say(tr('Разреши микрофон, чтобы тебя было слышно')); await startMic(); }
-    const tried = []; for (let i = 0; i < 4; i++) { say(tr('Ищу сервер…')); const code = await findPublic(tried); if (!code) break; tried.push(code); pubGame(); if (await connect(code, scene, t => say(tr(t)))) { say(''); menuGames(); return true; } if (!connect.full) break; }
-    G.pub = 0; resetHome(); const d = back && openSlot(back); applyGame(d || null); say(tr('Не получилось найти сервер. Проверь интернет и войди в Claude под своим аккаунтом.')); return false; } finally { pubBusy = false; } };
+    const tried = []; let mute = 0; for (let i = 0; i < 14; i++) { say(tr('Ищу сервер…')); const code = await findPublic(tried); if (!code) break; tried.push(code); pubGame(); if (await connect(code, scene, t => say(tr(t)))) { say(''); menuGames(); pubAt = performance.now(); clearTimeout(hereT); hereT = setTimeout(whoIsHere, 5000); return true; } if (!connect.full && !(connect.mute && ++mute < 3)) break; }
+    G.pub = 0; resetHome(); const d = back && openSlot(back); applyGame(d || null); say(tr(window.claude?.use ? 'Claude не пустил в общую комнату. Откройте оба сайт aremcukorest5-spec.github.io, там аккаунт не нужен.' : 'Не получилось найти сервер. Проверь интернет и попробуй ещё раз.')); return false; } finally { pubBusy = false; } };
+// who is here, and where: the mark on the map walks with the nearest of them
+let pubAt = 0, hereT = 0; const toPeer = id => { const p = G.peers.get(id); if (!p?.pos) return false; G.waypoint = { x: p.pos[0], z: p.pos[2], name: G.nick(p.name, p.boss), peer: id }; return true; }; G.toPeer = toPeer;
+const nearPeer = () => [...G.peers].filter(([, p]) => p.pos).sort((a, b) => Math.hypot(a[1].pos[0] - G.player.pos.x, a[1].pos[2] - G.player.pos.z) - Math.hypot(b[1].pos[0] - G.player.pos.x, b[1].pos[2] - G.player.pos.z))[0]?.[0];
+function whoIsHere() { if (!G.pub || !G.net) return; const no = (G.roomCode || '').replace('PUB', ''), L = [...G.peers.values()].map(p => G.nick(p.name, p.boss)); toast(`${tr('Сервер')} ${no}: ${L.length + 1} ${tr('из')} ${MAX}. ${L.length ? tr('Тут') + ' ' + L.join(', ') : tr('Пока ты один, остальные придут сюда')}`, 'good'); const id = nearPeer(); if (id && !G.waypoint && toPeer(id)) toast('Метка на карте идёт за ближайшим игроком'); }
+setInterval(() => { const w = G.waypoint; if (!w?.peer) return; const p = G.peers.get(w.peer); if (!p) { G.waypoint = null; return; } if (p.pos) { w.x = p.pos[0]; w.z = p.pos[2]; } }, 400);
+// nobody should sit alone while the others are together on another server
+setInterval(async () => { const alone = () => G.pub && G.net && !G.peers.size && !pubBusy && performance.now() - pubAt < 150000; if (!alone() || performance.now() - pubAt < 9000) return; const c = await crowd(G.roomCode); if (!c || !alone()) return; toast(`${tr('На сервере')} ${c.replace('PUB', '')} ${tr('есть люди, перехожу туда')}`, 'good'); save(); disconnect(); resetHome(); G.goPublic(t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }); }, 14000);
 // somebody was a blink faster and took the last place
-G.onRoomFull = async () => { if (!G.net) return; disconnect(); if (G.pub) { resetHome(); toast('Сервер заполнен, ищу другой', 'bad'); G.goPublic(t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }); } else { toast('Комната полная: в ней уже 5 человек', 'bad'); $('netStat').textContent = tr('Комната полная: в ней уже 5 человек'); if (G.guestOf) { if (G.app) { G.toMenu(); return; } save(); setTimeout(() => location.reload(), 2500); } } };
+G.onRoomFull = async () => { if (!G.net) return; if (G.pub) save(); disconnect(); if (G.pub) { resetHome(); toast('Сервер заполнен, ищу другой', 'bad'); G.goPublic(t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }); } else { toast('Комната полная: в ней уже 5 человек', 'bad'); $('netStat').textContent = tr('Комната полная: в ней уже 5 человек'); if (G.guestOf) { if (G.app) { G.toMenu(); return; } save(); setTimeout(() => location.reload(), 2500); } } };
 // back to the menu in the headset; whatever you did is written down first
 G.toMenu = () => { save(); if (G.net) disconnect(); G.pub = 0; resetHome(); const c = current(), d = c && openSlot(c); applyGame(d || null); openMenu(); };
 initMenu({ saves, about, name: () => G.name || 'Горилла', setName: n => { G.name = n.slice(0, 16); $('nick').value = G.name; try { localStorage.setItem(SAVE + '-name', G.name); } catch (e) { } }, code: c => G.bossCode(c), play: id => { const d = openSlot(id); if (d) applyGame(d); leaveMenu(); begin(); }, fresh: () => { newSlot(); applyGame(null); leaveMenu(); begin(); }, pub: async say => { const ok = await G.goPublic(say); if (ok) { leaveMenu(); begin(); } return ok; } });
@@ -174,7 +181,7 @@ G.leaveServer = async () => { if (G.app) { G.toMenu(); return; } save(); try { a
 $('bPub').onclick = async () => { if (G.pub) { G.leaveServer(); return; } const b = $('bPub'); b.disabled = true; const ok = await G.goPublic(t => { $('pubStat').textContent = t; }); b.disabled = false; if (ok) { $('pubStat').textContent = tr('Сервер найден. Нажми «Войти в VR»'); start(); } };
 $('bJoin').onclick = () => { const c = $('roomCode').value.trim().toUpperCase(); if (!c) { $('netStat').textContent = tr('Впиши код друга'); return; } joinRoom(c); };
 $('bHost').onclick = () => joinRoom(newCode()); try { $('roomCode').value = localStorage.getItem('monkey-room') || ''; } catch (e) { }
-G.onPeerJoin = n => toast((n || tr('Друг')) + ' ' + tr('зашёл в игру'), 'good');
+G.onPeerJoin = n => { toast((n || tr('Друг')) + ' ' + tr('зашёл в игру'), 'good'); if (G.pub && !G.waypoint) setTimeout(() => { const id = nearPeer(); if (id && !G.waypoint) toPeer(id); }, 1500); };
 G.onPeerLeave = n => toast((n || tr('Друг')) + ' ' + tr('вышел из игры'));
 G.onHostChange = h => { if (G.pub) { if (h) G.takeNPCs?.(); return; } if (h && G.peers.size === 0 && !G.guestOf) return; if (h) { G.takeNPCs?.(); toast('Друг вышел, мир теперь держится на тебе'); } };
 // you walked into a friend's world: your own game is written down first, your things here are kept apart
