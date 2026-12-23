@@ -1,0 +1,21 @@
+// Ranks, and three small things to do every day.
+import { G, THREE, clamp, toast, tr, money } from './core.js';
+import { addItem, earn } from './items.js';
+import { burst } from './scenes.js';
+export const RANKS = [['Уличная мартышка', 0], ['Шнырь', 80], ['Курьер', 220], ['Барыга', 450], ['Деловой', 800], ['Смотрящий', 1300], ['Авторитет', 2100], ['Барон', 3400], ['Король района', 5600], ['Вожак джунглей', 9000]];
+const GIFT = { 1: 'барыга Тётя Роза готова работать на тебя', 2: 'в делах дня бывает миксер: смешивай сорта с едой', 3: 'можно купить свой магазин и нанять садовника', 4: 'барыга Боцман ждёт в доках', 5: 'награда за каждый новый ранг теперь больше', 6: 'Князь из центра согласен на тебя работать', 7: 'продаёшь на 10% дороже', 8: 'продаёшь на 20% дороже', 9: 'город твой' };
+export const xp = () => G.world.xp || 0, rank = (n = xp()) => { let r = 0; RANKS.forEach((q, i) => { if (n >= q[1]) r = i; }); return r; }, rankName = (i = rank()) => RANKS[i][0];
+export const rankPart = () => { const r = rank(), a = RANKS[r][1], b = RANKS[r + 1]?.[1]; return b ? clamp((xp() - a) / (b - a), 0, 1) : 1; };
+let sy = 0; const sync = () => { G.net?.sendWorld(); G.refreshPhone?.(); };
+G.xp = n => { const a = rank(); G.world.xp = xp() + Math.round(n); const b = rank(); if (b > a) up(b); if (performance.now() - sy > 900 || b > a) { sy = performance.now(); sync(); } };
+function up(r) { const cash = 60 * r + (r > 4 ? 200 * (r - 4) : 0), P = G.player.pos; earn(cash); toast(`${tr('Новый ранг')}: ${tr(rankName(r))}! +${money(cash)}`, 'good'); if (GIFT[r]) setTimeout(() => toast(tr('Открылось') + ': ' + tr(GIFT[r]), 'good'), 1600); for (let i = 0; i < 3; i++) setTimeout(() => { burst(P.x + (i - 1) * 5, 11 + i * 2, P.z - 7, ['#ffd35a', '#8be05a', '#5ec8ff'][i]); G.sound?.(i ? 'ding' : 'cash'); }, i * 420); for (const k of ['L', 'R']) G.buzz?.(k, 1, 260); G.net?.sendFx({ k: 'rank', n: G.name || 'Друг', r }); }
+G.onRankFx = f => toast(`${f.n}: ${tr('новый ранг')} — ${tr(rankName(f.r))}`, 'good');
+export const priceUp = () => rank() >= 8 ? 1.2 : rank() >= 7 ? 1.1 : 1;
+
+// ---------------- things to do today ----------------
+const POOL = [ // key, text, from, to, dollars for all of it, needed rank
+  ['sell', 'Продай товар', 4, 9, 90, 0], ['pack', 'Сделай закладки', 2, 3, 130, 0], ['cut', 'Срежь готовый куст', 1, 2, 80, 0], ['pizza', 'Развези пиццу', 1, 2, 70, 0], ['paper', 'Закинь газеты на крыльца', 5, 6, 70, 0], ['favor', 'Помоги жителям', 1, 2, 110, 0], ['hoop', 'Забей мяч в кольцо', 5, 10, 70, 0], ['range', 'Сбей мишени в тире', 10, 20, 90, 0], ['hit', 'Выбей 800 на силомере', 1, 1, 60, 0], ['pet', 'Погладь животных', 2, 3, 40, 0], ['mix', 'Смешай новый сорт', 1, 2, 130, 2], ['crew', 'Забери выручку у барыги', 1, 1, 80, 1], ['guest', 'Продай гостям города', 4, 8, 160, 1], ['earn', 'Заработай долларов', 300, 900, 100, 0]];
+export const daily = () => { const d = G.world.day; let D = G.world.daily; if (!D || D.d !== d) { if (!G.isHost && !G.pub && D) return D; let s = d * 7919 + 13; const r = () => (s = (s * 16807 + 11) % 2147483647) / 2147483647, L = [], R = rank(); let g = 0; while (L.length < 3 && g++ < 60) { const q = POOL[Math.floor(r() * POOL.length)]; if (q[5] > R || L.some(o => o.k === q[0])) continue; const n = q[2] + Math.round(r() * (q[3] - q[2])); L.push({ k: q[0], n: q[0] === 'earn' ? Math.round(n / 50) * 50 : n, h: 0, m: Math.round((q[4] + R * 18) / 5) * 5 }); } D = G.world.daily = { d, L, all: 0 }; G.net?.sendWorld?.(); } return D; };
+export const dayText = q => `${tr(POOL.find(p => p[0] === q.k)[1])}${q.n > 1 ? ': ' + (q.k === 'earn' ? money(q.n) : q.n) : ''}`;
+G.ev = (k, n = 1) => { const D = daily(), q = D?.L.find(o => o.k === k && o.h < o.n); if (!q) return; q.h = Math.min(q.n, q.h + n); if (q.h >= q.n) { earn(q.m); toast(`${tr('Дело дня сделано')}: ${dayText(q)} · +${money(q.m)}`, 'good'); G.sound?.('ding'); G.xp(20); if (!D.all && D.L.every(o => o.h >= o.n)) { D.all = 1; const it = [{ t: 'salute', n: 2 }, { t: 'seed', s: ['sour', 'purple', 'green'][Math.min(2, rank() >> 1)], n: 2 }, { t: 'glit', n: 2 }][G.world.day % 3]; setTimeout(() => { addItem(it); toast('Все дела дня готовы! Подарок в рюкзаке', 'good'); G.sound?.('cash'); }, 1500); G.xp(40); } } sync(); };
+void THREE;
