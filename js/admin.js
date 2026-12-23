@@ -22,10 +22,15 @@ import { PLACES } from './panels.js';
 import { PROPS, TURF, TALK, DISTRICTS, refreshOwned } from './world.js';
 import { S, step, CHAPTER } from './story.js';
 import { pubId } from './priv.js';
+import { onSite, unlock, remembered } from './boss.js';
 
 const V = new THREE.Vector3(), D = new THREE.Vector3(), H = new THREE.Vector3(); let tab = 'pow', strain = 'og', page = 0, pal = null, sure = 0, rain = 0, ring = null;
 G.keyHint = s => { const t = tr(s); return G.adm ? t.replace(/^Y/, 'X') : t; };
-export async function initAdmin() { let mine = false; try { const u = await window.claude?.use?.('user'); mine = (await u?.isOwner?.()) === true; } catch (e) { } if (!mine) return;
+export async function initAdmin() { if (onSite()) { const box = $('bossBox'); if (await remembered()) crown(); else if (box) { box.hidden = false; $('bossGo').onclick = async () => { const b = $('bossGo'), s = $('bossSay'); b.disabled = true; s.textContent = tr('Проверяю…'); const ok = await G.bossCode($('bossCode').value); b.disabled = false; s.textContent = ok ? '' : tr('Код не подошёл'); }; } return; }
+  let mine = false; try { const u = await window.claude?.use?.('user'); mine = (await u?.isOwner?.()) === true; } catch (e) { } if (mine) crown(); }
+// on a site of his own the creator proves himself with his code (boss.js)
+G.bossCode = async c => { if (!onSite() || !await unlock(c)) return false; if (!G.adm) crown(); return true; };
+function crown() { const box = $('bossBox'); if (box) box.hidden = true;
   G.adm = { fly: 0, clip: 0, god: 0, cop: 0, inf: 0, aim: 0, fist: 0, low: 0, spd: 1 }; G.ui.admin = () => { if (G.uiOpen) { const was = shown; closePanel(); if (was) return; } shown = 1; open(menu, () => { shown = 0; sure = 0; }); };
   const hurt = G.onHurt, jail = G.onArrest; G.onHurt = (...a) => { if (!G.adm.god) hurt(...a); }; G.onArrest = () => { if (!G.adm.god && !G.adm.cop) jail(); };
   const h = $('bossTxt'); if (h) { h.textContent = tr('Ты создатель игры. В игре: Y — админ-меню, X — телефон. Друзья этого меню не видят.'); h.hidden = false; } if (G.started) G.adminHint(); }
@@ -89,7 +94,7 @@ G.onAdm = d => { if (d.to && d.to !== G.myId) return; const P = G.player, num = 
   else if (d.k === 'ice') { G.iced = d.v ? performance.now() + 60000 : 0; toast(d.v ? 'Создатель заморозил тебя на минуту' : 'Ты снова можешь ходить', d.v ? 'bad' : 'good'); }
   else if (d.k === 'heal') { P.hp = P.st = 100; toast('Создатель тебя вылечил', 'good'); }
   else if (d.k === 'cash') { earn(clamp(+d.n || 0, 0, 100000)); toast(`${tr('Подарок от создателя')}: ${money(+d.n || 0)}`, 'good'); }
-  else if (d.k === 'kick') { toast('Создатель закрыл для тебя эту комнату', 'bad'); G.saveNow?.(); setTimeout(async () => { try { await G.renderer.xr.getSession()?.end(); } catch (e) { } location.reload(); }, 1800); } };
+  else if (d.k === 'kick') { toast('Создатель закрыл для тебя эту комнату', 'bad'); G.saveNow?.(); if (G.app) { setTimeout(() => G.toMenu(), 1800); return; } setTimeout(async () => { try { await G.renderer.xr.getSession()?.end(); } catch (e) { } location.reload(); }, 1800); } };
 
 // ---------------- aimbot: the gun turns to the nearest head by itself ----------------
 const LK = { L: { n: null, t: 0 }, R: { n: null, t: 0 } }, HOT = [ST.chase, ST.attack, ST.rob, ST.seize], head = (n, o) => o.set(n.g.position.x, n.h * .85, n.g.position.z), ok = n => n.g.visible && !n.dead && n.st !== ST.ko && n.st !== ST.home && n.kind !== 'car' && n.kind !== 'sup' && !(n.gang && gangOf(n.gang).own);

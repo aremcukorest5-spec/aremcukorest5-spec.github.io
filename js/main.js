@@ -42,6 +42,7 @@ import { findPublic } from './wire.js';
 import { pubSave, pubLoad, rebase } from './priv.js';
 import { updateHomes, resetHome } from './homes.js';
 import { mouth } from './face.js';
+import { openMenu, leaveMenu, initMenu, waitingRoom } from './vrmenu.js';
 import { initAdmin, updateAdmin } from './admin.js';
 import { canTalk, startMic, micOn, myLevel } from './voice.js';
 
@@ -51,6 +52,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75)); renderer.setSize(inner
 renderer.shadowMap.enabled = false; // too heavy for a Quest headset rendering two eyes
 renderer.xr.enabled = true; renderer.xr.setFramebufferScaleFactor(.95); renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation?.(1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+// the controllers may wake up before the city is built (the app starts in VR at once): remember who is who
+G.pads = [0, 1].map(i => { const q = { data: null }, g = renderer.xr.getControllerGrip(i); renderer.xr.getController(i); g.addEventListener('connected', e => { q.data = e.data; }); g.addEventListener('disconnected', () => { q.data = null; }); return q; });
 const scene = G.scene = new THREE.Scene();
 const camera = G.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .03, 340);
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
@@ -83,7 +86,7 @@ G.sound = k => { try { actx ||= new AudioContext(); const o = actx.createOscilla
 
 // ---------------- save / load (this browser only) ----------------
 const SAVE = 'banana-district'; let W0 = '{}';
-function save() { if (!G.started) return; if (G.pub) { pubSave(); return; } const d = { inv: { pocket: INV.pocket, bag: INV.bag, hand: INV.hand }, pos: G.player.pos.toArray(), name: G.name, armor: G.player.armor || 0 }; if (G.guestOf) { guestWrite(G.guestOf, { ...d, hm: G.homeI }); G.savedAt = performance.now(); return; } writeSlot({ ...d, world: G.world }, { day: G.world.day, ch: step().ch, name: CHAPTER[step().ch], money: Math.round((G.world.bank?.n || 0) + cash()) }); }
+function save() { if (!G.started || G.inMenu) return; if (G.pub) { pubSave(); return; } const d = { inv: { pocket: INV.pocket, bag: INV.bag, hand: INV.hand }, pos: G.player.pos.toArray(), name: G.name, armor: G.player.armor || 0 }; if (G.guestOf) { guestWrite(G.guestOf, { ...d, hm: G.homeI }); G.savedAt = performance.now(); return; } writeSlot({ ...d, world: G.world }, { day: G.world.day, ch: step().ch, name: CHAPTER[step().ch], money: Math.round((G.world.bank?.n || 0) + cash()) }); }
 G.saveNow = save; addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 function takeInv(v) { INV.pocket.splice(0, 5, ...v.pocket); INV.bag.splice(0, 15, ...v.bag); INV.hand.splice(0, 2, ...(v.hand || [null, null])); }
 // put a saved game (or a brand new one) into the city
@@ -108,20 +111,25 @@ function menuLang() { for (const [n, s] of menuTxt) if (n.isConnected) n.data = 
 $('bLang').onclick = () => setLang(G.lang === 'en' ? 'ru' : 'en'); { const f = G.onLang; G.onLang = () => { f?.(); menuLang(); if (G.floors.length) repaintSigns(); }; } menuLang();
 
 // ---------------- boot ----------------
+// the app from the store: there is no page in front of you, so the headset is on from the first second
+const APP = typeof window.getDigitalGoodsService !== 'undefined' && !window.claude || /[?&]app=1/.test(location.search); let hall = null;
+if (APP) (async () => { if (await enterVR()) { G.app = 1; if (!built) hall = waitingRoom(renderer, camera); else toVR(); } else $('vrMsg').textContent = ''; })(); let built = false;
+function toVR() { G.name = ($('nick').value || 'Горилла').slice(0, 16); G.started = true; $('menu').hidden = true; G.welcomed ??= false; openMenu(); }
 $('loadTxt').textContent = tr('Загружаю модели…');
-loadModels(p => { $('loadBar').style.width = (p * 100).toFixed(0) + '%'; $('loadTxt').textContent = tr(`Загружаю модели… ${(p * 100).toFixed(0)}%`); }).then(() => {
-  $('loadTxt').textContent = tr('Строю город…');
+loadModels(p => { $('loadBar').style.width = (p * 100).toFixed(0) + '%'; $('loadTxt').textContent = tr(`Загружаю модели… ${(p * 100).toFixed(0)}%`); hall?.(p * .8, $('loadTxt').textContent); }).then(() => {
+  $('loadTxt').textContent = tr('Строю город…'); hall?.(.9, tr('Строю город…'));
   setTimeout(() => {
     buildWorld(scene); { const t0 = performance.now(), n = autoSolid(scene, [...Object.values(PROPS).filter(q => q.out).map(q => [q.out.x, q.out.z, .75]), ...DROPS.map(d => [d.x, d.z, .6]), ...BAYS.flatMap(b => [1.6, .9, .2, -.5, -1.2, -1.9].map(z => { const q = toWorld(b, b.dx, 0, z, new THREE.Vector3()); return [q.x, q.z, .4]; })), ...STEPS.map(q => [q.x, q.z, .55])]); console.log('batched solid', n, Math.round(performance.now() - t0) + 'ms'); } buildGroundMap(G.colliders, [...Object.values(PROPS), ...G.shopRects.map(rect => ({ rect }))], lamps); initGfx(scene, lamps); initWeather(scene); try { const r = batchStatic(scene); console.log('batched', r); } catch (e) { console.warn('batch failed', e); } initItems(scene); initBlood(); initNPCs(scene); initTraffic(scene); initTV(); initPizza(G.pizzaKit); initRide(scene); initDog(scene); initStreet(scene); initStory(scene); initGarden(scene); initTables(scene); initHome(scene); initPlayer(camera, scene, renderer); initVRUI(scene, camera); initMore(); G.moreTargets = moreTargets;
     W0 = JSON.stringify(G.world); oldSave(); { const L = saves(); applyGame(L.length ? openSlot(L[0].id) : null); } menuGames(); initMedia();
     $('loadBox').hidden = true; $('startBox').hidden = false;
     try { const n = localStorage.getItem(SAVE + '-name'); if (n) $('nick').value = n; } catch (e) { }
-    renderer.compile(scene, camera); renderer.setAnimationLoop(loop);
-  }, 30);
+    renderer.compile(scene, camera); built = true; renderer.setAnimationLoop(loop); if (G.app && G.inVR) toVR();
+  }, APP ? 160 : 30);
 }).catch(e => { $('loadTxt').textContent = tr('Не загрузилось: ' + e.message); console.error(e); });
 
 // ---------------- entering VR ----------------
 async function enterVR() {
+  if (renderer.xr.isPresenting) return true;
   if (!navigator.xr) { $('vrMsg').textContent = tr('Тут нет WebXR. Открой эту страницу в браузере Meta Quest.'); return false; }
   let ok = false; try { ok = await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) { }
   if (!ok) { $('vrMsg').textContent = tr('VR недоступен в этом окне. Открой игру прямо в браузере Meta Quest (не внутри другой страницы).'); return false; }
@@ -136,6 +144,9 @@ async function enterVR() {
 async function start() {
   G.name = ($('nick').value || 'Горилла').slice(0, 16); try { localStorage.setItem(SAVE + '-name', G.name); } catch (e) { }
   if (!(await enterVR())) return;
+  if (G.inMenu) leaveMenu(); begin();
+}
+function begin() {
   $('menu').hidden = true; G.started = true; setTimeout(() => G.adminHint?.(), 22000); G.beltDirty = 1;
   if (on('call') && !S().f.intro) { G.welcomed = true; startIntro(scene, camera); return; }
   if (!G.welcomed) { G.welcomed = true; setTimeout(() => toast('Ты у мотеля. Хлопай ладонями по земле и отталкивайся — так ходит горилла', 'good'), 1500); setTimeout(() => toast('Дверь: схвати ручку (хват) и потяни. В шкафчике в номере — стартовая заначка'), 6500); setTimeout(() => toast(G.keyHint('Y — телефон: «Сюжет» показывает цель, жёлтый луч в городе ведёт к ней')), 12000); }
@@ -151,12 +162,15 @@ const joinRoom = async code => { if (!G.net) { const ok = await connect(code, sc
 // ---------------- public servers: a random one, up to five people, your things there are kept apart ----------------
 G.myLevel = myLevel; let pubBusy = false; const DONE = { intro: 1, brad: 1, key: 1, letter: 1, bribe: 1, dadstory: 1, doc2: 1, mum2: 1, dad: 1 };
 function pubGame() { const d = pubLoad(); G.pub = 1; applyGame(null); resetHome(); if (d?.inv) { takeInv(d.inv); for (const k in d.per || {}) G.world[k] = d.per[k]; G.player.armor = d.armor || 0; } G.world.story = { i: idx('free'), on: 1, f: { ...DONE }, v: 2 }; G.world.ordersOn ??= true; G.waypoint = null; for (const it of d?.late || []) addItem(it); ensureMyJoint(); refreshOwned(); G.onInv?.(); G.beltDirty = 1; G.welcomed = true; }
-G.goPublic = async (say = () => { }) => { if (pubBusy || G.net) return false; pubBusy = true; const back = current(); if (G.started) save(); try { if (canTalk() && !micOn() && !G.inVR) { say(tr('Разреши микрофон, чтобы тебя было слышно')); await startMic(); }
+G.goPublic = async (say = () => { }) => { if (pubBusy || G.net) return false; pubBusy = true; const back = current(); if (G.started) save(); try { if (canTalk() && !micOn() && (!G.inVR || G.app)) { say(tr('Разреши микрофон, чтобы тебя было слышно')); await startMic(); }
     const tried = []; for (let i = 0; i < 4; i++) { say(tr('Ищу сервер…')); const code = await findPublic(tried); if (!code) break; tried.push(code); pubGame(); if (await connect(code, scene, t => say(tr(t)))) { say(''); menuGames(); return true; } if (!connect.full) break; }
     G.pub = 0; resetHome(); const d = back && openSlot(back); applyGame(d || null); say(tr('Не получилось найти сервер. Проверь интернет и войди в Claude под своим аккаунтом.')); return false; } finally { pubBusy = false; } };
 // somebody was a blink faster and took the last place
-G.onRoomFull = async () => { if (!G.net) return; disconnect(); if (G.pub) { resetHome(); toast('Сервер заполнен, ищу другой', 'bad'); G.goPublic(t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }); } else { toast('Комната полная: в ней уже 5 человек', 'bad'); $('netStat').textContent = tr('Комната полная: в ней уже 5 человек'); if (G.guestOf) { save(); setTimeout(() => location.reload(), 2500); } } };
-G.leaveServer = async () => { save(); try { await renderer.xr.getSession()?.end(); } catch (e) { } location.reload(); };
+G.onRoomFull = async () => { if (!G.net) return; disconnect(); if (G.pub) { resetHome(); toast('Сервер заполнен, ищу другой', 'bad'); G.goPublic(t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }); } else { toast('Комната полная: в ней уже 5 человек', 'bad'); $('netStat').textContent = tr('Комната полная: в ней уже 5 человек'); if (G.guestOf) { if (G.app) { G.toMenu(); return; } save(); setTimeout(() => location.reload(), 2500); } } };
+// back to the menu in the headset; whatever you did is written down first
+G.toMenu = () => { save(); if (G.net) disconnect(); G.pub = 0; resetHome(); const c = current(), d = c && openSlot(c); applyGame(d || null); openMenu(); };
+initMenu({ saves, about, name: () => G.name || 'Горилла', setName: n => { G.name = n.slice(0, 16); $('nick').value = G.name; try { localStorage.setItem(SAVE + '-name', G.name); } catch (e) { } }, code: c => G.bossCode(c), play: id => { const d = openSlot(id); if (d) applyGame(d); leaveMenu(); begin(); }, fresh: () => { newSlot(); applyGame(null); leaveMenu(); begin(); }, pub: async say => { const ok = await G.goPublic(say); if (ok) { leaveMenu(); begin(); } return ok; } });
+G.leaveServer = async () => { if (G.app) { G.toMenu(); return; } save(); try { await renderer.xr.getSession()?.end(); } catch (e) { } location.reload(); };
 $('bPub').onclick = async () => { if (G.pub) { G.leaveServer(); return; } const b = $('bPub'); b.disabled = true; const ok = await G.goPublic(t => { $('pubStat').textContent = t; }); b.disabled = false; if (ok) { $('pubStat').textContent = tr('Сервер найден. Нажми «Войти в VR»'); start(); } };
 $('bJoin').onclick = () => { const c = $('roomCode').value.trim().toUpperCase(); if (!c) { $('netStat').textContent = tr('Впиши код друга'); return; } joinRoom(c); };
 $('bHost').onclick = () => joinRoom(newCode()); try { $('roomCode').value = localStorage.getItem('monkey-room') || ''; } catch (e) { }
@@ -225,6 +239,7 @@ function loop() {
   }
   // every step is guarded: one bug must never leave the headset black
   const step = (name, f) => { try { f(); } catch (e) { const k = name + ':' + e.message; if (!errSeen.has(k)) { errSeen.add(k); console.error(name, e); toast('Ошибка (' + name + '): ' + e.message, 'bad'); } } };
+  if (G.inMenu) { step('player', () => updatePlayer(dt, t)); step('npc', () => updateNPCVisuals(dt, t)); step('street', () => { updateStreet(dt, t); updateTraffic(dt, t); }); step('sky', () => updateSky(G.world.clock, G.player.pos.x, G.player.pos.z)); step('ui', () => updateVRUI(dt, t)); try { renderer.render(scene, camera); } catch (e) { console.error(e); } return; }
   const sl = G.started ? updateHigh(G, dt) : 1, wd = G.peers.size ? dt : dt * sl; // slow motion only when nobody else shares the world
   if (G.isHost) step('world', () => hostWorld(wd)); else if (G.pub) step('own', () => { tickJobs(dt); ownT += dt; if (ownT > 1) { ownT = 0; ownWorld(); } });
   step('intro', () => updateIntro(dt)); step('player', () => { G.hidden = playerHidden(); rideStep(dt); updatePlayer(dt, t); findTarget(); }); step('guns', () => { updateGuns(dt); updateAdmin(dt); }); step('ride', () => { updateRide(dt); updateShowroom(dt); updateWork(dt, t); }); step('dog', () => updateDog(dt, t)); step('street', () => updateStreet(dt, t));

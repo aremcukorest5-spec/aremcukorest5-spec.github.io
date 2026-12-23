@@ -41,16 +41,16 @@ const ARM = 1.5, HAND_R = .07;
 export function initPlayer(c, sc, r) {
   cam = c; scene = sc; renderer = r;
   rig = new THREE.Group(); rig.position.copy(P.pos); rig.position.y -= BODY; rig.rotation.y = P.yaw; scene.add(rig); rig.add(cam);
-  for (let i = 0; i < 2; i++) {
+  const awake = []; for (let i = 0; i < 2; i++) {
     const grip = renderer.xr.getControllerGrip(i), ray = renderer.xr.getController(i); rig.add(grip); rig.add(ray);
     grip.addEventListener('connected', e => connect(H[e.data.handedness === 'left' ? 'L' : 'R'], grip, ray, e.data));
-    grip.addEventListener('disconnected', () => { for (const k of ['L', 'R']) if (H[k].grip === grip) H[k].src = null; });
+    grip.addEventListener('disconnected', () => { for (const k of ['L', 'R']) if (H[k].grip === grip) H[k].src = null; }); if (G.pads?.[i].data) awake.push([grip, ray, G.pads[i].data]);
   }
   laser = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: '#8be05a', transparent: true, opacity: .7 }));
   laser.scale.z = 4; laser.visible = false;
   laserDot = new THREE.Mesh(new THREE.SphereGeometry(.012, 8, 6), new THREE.MeshBasicMaterial({ color: '#8be05a', depthTest: false })); laserDot.renderOrder = 1000; scene.add(laserDot); laserDot.visible = false;
   // your body: the gorilla model without its head (you look out of it), arms driven to your hands
-  buildBody();
+  buildBody(); for (const [g, r, d] of awake) connect(H[d.handedness === 'left' ? 'L' : 'R'], g, r, d);
 }
 const HAND0 = 1.25; // your hands are gorilla hands: this many times a human one
 function buildBody() {
@@ -187,7 +187,7 @@ function carryFollow(p, t) { const it = carried(), k = it ? it.t + (it.s || '') 
 G.buzz = (k, s, ms) => buzz(k, s, ms);
 function buttons(dt, t) {
   const R = H.R, L = H.L; if (!R.ray) return; const D = i => R.down?.[i], B = i => !!R.btn?.[i];
-  if (L.down?.[5]) { if (G.phoneOpen) G.ui.closePhone(); else if (G.adm) G.ui.admin(); else G.ui.phone(); } if (L.down?.[4]) { if (G.uiOpen) G.ui.closePanelX(); else if (G.phoneOpen) G.ui.closePhone(); else if (G.adm) G.ui.phone(); }
+  if (G.inMenu) { /* only the board */ } else if (L.down?.[5]) { if (G.phoneOpen) G.ui.closePhone(); else if (G.adm) G.ui.admin(); else G.ui.phone(); } if (!G.inMenu && L.down?.[4]) { if (G.uiOpen) G.ui.closePanelX(); else if (G.phoneOpen) G.ui.closePhone(); else if (G.adm) G.ui.phone(); }
   const hit = pointer(R.ray, D(0), R.axes[1], dt), near = G.uiOpen && !hit ? Board.touch(R.pos) : null, o = R.ray.getWorldPosition(_p);
   const at = hit?.point || (!G.uiOpen && target?.at && !target.near ? target.at : null); laser.visible = !!at || (G.uiOpen && !near); laserDot.visible = !!at; if (at) { laserDot.position.copy(at); laser.scale.z = o.distanceTo(at); } else laser.scale.z = 3;
   if (G.uiOpen) { const over = hit?.board || near; carryFollow(hit ? hit.point : R.pos, t);

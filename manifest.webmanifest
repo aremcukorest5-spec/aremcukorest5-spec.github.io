@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Обезьяний район",
+  "short_name": "Район",
+  "description": "VR-игра: обезьяна ходит на руках по большому городу, помогает маме, выращивает, торгует и играет с людьми на публичных серверах.",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b1512",
+  "theme_color": "#0b1512",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

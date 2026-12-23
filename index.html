@@ -8,6 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#0b1512">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -40,6 +43,11 @@
       </div>
     </div>
     <div id="mediaBox" hidden><b>Фото и видео с планшета</b><div id="mediaList"></div></div>
+    <details class="ctr" id="bossBox" hidden><summary>Вход для создателя</summary>
+      <label>Секретный код <input id="bossCode" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button id="bossGo" class="big alt">Войти</button>
+      <p id="bossSay" class="tiny"></p>
+    </details>
     <details class="ctr"><summary>Управление в VR</summary>
       <div class="keys">
         <span>Руки</span>шлёпай по земле и стенам и отталкивайся — так ходишь, прыгаешь и лазаешь

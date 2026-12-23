@@ -119,6 +119,7 @@ const APPS = {
     card(66, a => { txt('Оплата', 32, a + 40, 19, '#fff', 700); const L = ['ask', 'card', 'cash'], i = Math.max(0, L.indexOf(S.payBy)); btn(W - 236, a + 12, 204, 42, ['Спрашивать', 'Всегда картой', 'Всегда наличными'][i], () => { S.payBy = L[(i + 1) % 3]; G.saveSettings?.(); }, i ? '' : 'g', 17); });
     tog('Заказы от клиентов', !!G.world.ordersOn, () => { G.world.ordersOn = !G.world.ordersOn; G.net?.sendWorld(); }); tog('Кишки и сердце', S.gore !== false, () => { S.gore = S.gore === false; G.saveSettings?.(); }); tog('Планшет-камера', !!G.tabletOn, () => { G.ui.closePhone(); G.tablet?.(); });
     card(66, a => { txt('Игра', 32, a + 40, 19, '#fff', 700); txt(G.savedAt ? `${tr('сохранено')} ${Math.max(0, Math.round((performance.now() - G.savedAt) / 1000))} ${tr('с назад')}` : 'сохраняется сама', 100, a + 40, 15, '#b9c6b4', 600); btn(W - 176, a + 12, 144, 42, 'Сохранить', () => { G.saveNow?.(); toast('Игра сохранена', 'good'); dirty = 2; }, '', 17); });
+    if (G.app) { btn(16, y, W - 32, 52, 'Выйти в меню', () => { G.ui.closePhone(); G.toMenu(); }, 'g', 19); y += 66; }
     para('Рост и руки у всех одинаковые. Сел или встал, и стало неудобно? Задержи кнопку Meta на правом контроллере: высота настроится сама.', 16); } },
 };
 

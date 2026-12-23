@@ -9,6 +9,7 @@ import { holding } from './gore.js';
 import { pose, FINGERS } from './hand.js';
 import { refreshOwned, DOORS, setDoor } from './world.js';
 import { PRIV } from './priv.js';
+import { signedLine } from './boss.js';
 import { Wire, roomLine, peerLine, b64, unb64 } from './wire.js';
 import { voiceField, hearVoice } from './voice.js';
 import { mouth, overHead, dropHead } from './face.js';
@@ -28,7 +29,7 @@ export async function connect(code, sc, status) {
   let line = null; G.joinT = jt = Date.now(); connect.full = false; try { line = await roomLine(code) || await peerLine(code, status); } catch (e) { connect.full = e.message === 'full'; status(connect.full ? FULL : 'Не удалось подключиться: ' + (e.message || e)); return false; }
   if (line.room) { const t0 = performance.now(); while (!line.up() && !line.why() && performance.now() - t0 < 9000) await new Promise(r => setTimeout(r, 120)); if (!line.up()) { line.close(); status('Нет связи с комнатой. Зайди в Claude под своим аккаунтом. Другу нужен свой аккаунт и личное приглашение от тебя: «Поделиться» → его почта.'); return false; } }
   if (line.room) { await new Promise(r => setTimeout(r, 1300)); if (line.cards().filter(c => c.v === 3).length >= MAX) { line.close(); connect.full = true; status(FULL); return false; } }
-  wire = new Wire(line, G.myId); G.wire = wire;
+  wire = new Wire(line, G.myId); if (!line.adm) { const q = signedLine(wire, code, () => [...G.peers.keys()]); line.adm = q; line.boss = q.boss; } G.wire = wire;
   wire.hear('s', w => { if (G.isHost) return; applyWorld(w); known = flat(); gotWorld = 1; G.onFriendWorld?.(); });
   wire.hear('d', (d, from) => { if (!G.isHost && !gotWorld) return; applyDiff(d); void from; });
   wire.hear('o', d => { if (!G.isHost && !gotWorld) return; applyObj(...d); });
