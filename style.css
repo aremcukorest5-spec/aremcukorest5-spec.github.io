@@ -40,3 +40,7 @@ input{font:inherit;font-size:16px}
 .big.pub{background:linear-gradient(180deg,#ffd35a,#e2a51c);color:#2a1b00}
 #pubStat:empty{display:none}
 .tiny,.sub{text-shadow:0 1px 3px #000c}
+#goBox{position:fixed;inset:0;z-index:50;display:grid;grid-template-rows:1fr auto;gap:12px;padding:20px;background:#0b1512f7}
+#goVR{display:grid;place-content:center;gap:14px;text-align:center;border-radius:24px;background:linear-gradient(180deg,#a6f070,#6cc63c);color:#102010}#goVR b{font-size:clamp(28px,6vw,60px);font-weight:900;line-height:1.05}#goVR span{font-size:clamp(20px,3.6vw,34px);font-weight:800}
+#goVR.no{background:#ffffff14;color:var(--ink)}
+#goX{justify-self:center;background:#ffffff1a;border-radius:12px;padding:14px 28px;font-weight:700;min-height:48px}

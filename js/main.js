@@ -128,22 +128,33 @@ loadModels(p => { $('loadBar').style.width = (p * 100).toFixed(0) + '%'; $('load
 }).catch(e => { $('loadTxt').textContent = tr('Не загрузилось: ' + e.message); console.error(e); });
 
 // ---------------- entering VR ----------------
+// three ways to open VR, from the richest to the plainest; a half-opened session is always closed, or the next press fails too
+async function openVR() {
+  let err = null; if (renderer.getContext().isContextLost?.()) { location.reload(); throw new Error('context lost'); }
+  for (const o of [{ optionalFeatures: ['local-floor', 'bounded-floor'] }, { optionalFeatures: ['local-floor'] }, { requiredFeatures: ['local-floor'] }, null]) { let s = null; try {
+    s = await (o ? navigator.xr.requestSession('immersive-vr', o) : navigator.xr.requestSession('immersive-vr')); let floor = true; try { await s.requestReferenceSpace('local-floor'); } catch (e) { floor = false; }
+    renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local'); await renderer.xr.setSession(s); if (!floor) renderer.xr.setReferenceSpace(renderer.xr.getReferenceSpace().getOffsetReferenceSpace(new XRRigidTransform({ x: 0, y: -1.5, z: 0 }))); return s;
+  } catch (e) { err = e; console.warn('vr', e.name, e.message); if (s) try { await s.end(); } catch (x) { } if (/SecurityError|NotAllowedError/.test(e.name)) break; } }
+  throw err; }
+const vrHelp = e => tr(e.name === 'NotAllowedError' ? 'Браузер запретил VR. Нажми значок слева от адреса сайта, разреши там VR и обнови страницу.' : e.name === 'InvalidStateError' ? 'VR занят другой вкладкой. Закрой остальные вкладки и нажми ещё раз. Не помогло — перезагрузи шлем.' : 'Нажми ещё раз. Не помогло — закрой браузер полностью или перезагрузи шлем.');
 async function enterVR() {
   if (renderer.xr.isPresenting) return true;
   if (!navigator.xr) { $('vrMsg').textContent = tr('Тут нет WebXR. Открой эту страницу в браузере Meta Quest.'); return false; }
-  let ok = false; try { ok = await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) { }
+  let ok = false; try { ok = await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) { } G.vrOk = ok;
   if (!ok) { $('vrMsg').textContent = tr('VR недоступен в этом окне. Открой игру прямо в браузере Meta Quest (не внутри другой страницы).'); return false; }
   try {
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
-    await renderer.xr.setSession(session);
+    const session = await openVR(); G.vrErr = null;
     session.addEventListener('end', () => { $('menu').hidden = false; $('vrMsg').textContent = tr('Ты вышел из VR. Нажми кнопку, чтобы вернуться.'); G.inVR = false; save(); menuGames(); G.mediaMenu?.(); });
-    renderer.xr.setFoveation(1); try { if (session.supportedFrameRates?.length) session.updateTargetFrameRate([...session.supportedFrameRates].filter(f => f <= 90).pop() || 72); } catch (e) { }
+    renderer.xr.setFoveation(1); try { if (session.supportedFrameRates?.length) session.updateTargetFrameRate([...session.supportedFrameRates].filter(f => f <= 90).pop() || 72)?.catch?.(() => { }); } catch (e) { }
     renderer.xr.getReferenceSpace()?.addEventListener?.('reset', recalibrate); recalibrate(); G.inVR = true; return true;
-  } catch (e) { if (e.name === 'SecurityError' && G.net) { $('vrMsg').textContent = tr('Комната готова. Нажми «Войти в VR»'); return false; } $('vrMsg').textContent = tr('Не удалось войти в VR: ' + e.message); return false; }
+  } catch (e) { G.vrBad = null; if (e.name === 'SecurityError' && G.net) { $('vrMsg').textContent = tr('Комната готова. Нажми «Войти в VR»'); return false; } G.vrErr = `${e.name}: ${e.message}`; G.vrBad = vrHelp(e); $('vrMsg').textContent = `${G.vrBad} (${G.vrErr})`; return false; }
 }
+// the browser wants a fresh press after the search: one button over the whole page, so nobody misses it
+function askVR() { const no = (G.roomCode || '').replace('PUB', ''); $('goE').textContent = G.vrBad ? G.vrErr : ''; $('goT').textContent = G.vrBad ? tr('VR не включился') : !G.net ? tr('Публичные сервера') : G.pub ? `${tr('Сервер')} ${no} ${tr('найден!')}` : tr('Комната готова!'); $('goS').textContent = G.vrBad || tr(G.vrOk ? 'Нажми сюда, чтобы войти в VR' : 'Тут нет VR. Открой игру в браузере Meta Quest.'); $('goVR').classList.toggle('no', !G.vrOk); $('goX').textContent = tr('В меню'); $('goBox').hidden = false; }
+let retry = null; $('goVR').onclick = () => (retry || start)(); $('goX').onclick = () => { $('goBox').hidden = true; };
 async function start() {
   G.name = ($('nick').value || 'Горилла').slice(0, 16); try { localStorage.setItem(SAVE + '-name', G.name); } catch (e) { }
-  if (!(await enterVR())) return;
+  if (!(await enterVR())) { if (G.net || G.vrBad) askVR(); return; } $('goBox').hidden = true;
   if (G.inMenu) leaveMenu(); begin();
 }
 function begin() {
@@ -162,7 +173,7 @@ const joinRoom = async code => { if (!G.net) { const ok = await connect(code, sc
 // ---------------- public servers: a random one, up to five people, your things there are kept apart ----------------
 G.myLevel = myLevel; let pubBusy = false; const DONE = { intro: 1, brad: 1, key: 1, letter: 1, bribe: 1, dadstory: 1, doc2: 1, mum2: 1, dad: 1 };
 function pubGame() { const d = pubLoad(); G.pub = 1; applyGame(null); resetHome(); if (d?.inv) { takeInv(d.inv); for (const k in d.per || {}) G.world[k] = d.per[k]; G.player.armor = d.armor || 0; } G.world.story = { i: idx('free'), on: 1, f: { ...DONE }, v: 2 }; G.world.ordersOn ??= true; G.waypoint = null; for (const it of d?.late || []) addItem(it); ensureMyJoint(); refreshOwned(); G.onInv?.(); G.beltDirty = 1; G.welcomed = true; }
-G.goPublic = async (say = () => { }) => { if (pubBusy || G.net) return false; pubBusy = true; const back = current(); if (G.started) save(); try { if (canTalk() && !micOn() && (!G.inVR || G.app)) { say(tr('Разреши микрофон, чтобы тебя было слышно')); await startMic(); }
+G.goPublic = async (say = () => { }) => { if (pubBusy || G.net) return false; pubBusy = true; const back = current(); if (G.started) save(); try { if (canTalk() && !micOn() && (!G.inVR || G.app || !(await micAsk()))) { say(tr('Разреши микрофон, чтобы тебя было слышно')); await startMic(); }
     const tried = []; let mute = 0; for (let i = 0; i < 14; i++) { say(tr('Ищу сервер…')); const code = await findPublic(tried); if (!code) break; tried.push(code); pubGame(); if (await connect(code, scene, t => say(tr(t)))) { say(''); menuGames(); pubAt = performance.now(); clearTimeout(hereT); hereT = setTimeout(whoIsHere, 5000); return true; } if (!connect.full && !(connect.mute && ++mute < 3)) break; }
     G.pub = 0; resetHome(); const d = back && openSlot(back); applyGame(d || null); say(tr(window.claude?.use ? 'Claude не пустил в общую комнату. Откройте оба сайт aremcukorest5-spec.github.io, там аккаунт не нужен.' : 'Не получилось найти сервер. Проверь интернет и попробуй ещё раз.')); return false; } finally { pubBusy = false; } };
 // who is here, and where: the mark on the map walks with the nearest of them
@@ -178,7 +189,12 @@ G.onRoomFull = async () => { if (!G.net) return; if (G.pub) save(); disconnect()
 G.toMenu = () => { save(); if (G.net) disconnect(); G.pub = 0; resetHome(); const c = current(), d = c && openSlot(c); applyGame(d || null); openMenu(); };
 initMenu({ saves, about, name: () => G.name || 'Горилла', setName: n => { G.name = n.slice(0, 16); $('nick').value = G.name; try { localStorage.setItem(SAVE + '-name', G.name); } catch (e) { } }, code: c => G.bossCode(c), play: id => { const d = openSlot(id); if (d) applyGame(d); leaveMenu(); begin(); }, fresh: () => { newSlot(); applyGame(null); leaveMenu(); begin(); }, pub: async say => { const ok = await G.goPublic(say); if (ok) { leaveMenu(); begin(); } return ok; } });
 G.leaveServer = async () => { if (G.app) { G.toMenu(); return; } save(); try { await renderer.xr.getSession()?.end(); } catch (e) { } location.reload(); };
-$('bPub').onclick = async () => { if (G.pub) { G.leaveServer(); return; } const b = $('bPub'); b.disabled = true; const ok = await G.goPublic(t => { $('pubStat').textContent = t; }); b.disabled = false; if (ok) { $('pubStat').textContent = tr('Сервер найден. Нажми «Войти в VR»'); start(); } };
+// VR opens first, while the press is still fresh, and the server is looked for inside. Only the very first question about the microphone needs the page.
+const micAsk = async () => { if (!canTalk() || micOn()) return false; try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'prompt'; } catch (e) { return true; } };
+$('bPub').onclick = async () => { const b = $('bPub'), say = t => { $('pubStat').textContent = t; if (t && G.inVR) toast(t); }; if (G.pub) { if (b.dataset.sure) { G.leaveServer(); return; } b.dataset.sure = 1; b.textContent = tr('Точно выйти с сервера?'); setTimeout(() => { b.dataset.sure = ''; menuGames(); }, 3000); return; }
+  b.disabled = true; try { G.name = ($('nick').value || 'Горилла').slice(0, 16); const ask = await micAsk(); let vr = false; if (!ask) { vr = await enterVR(); if (!vr) { retry = () => { $('goBox').hidden = true; $('bPub').onclick(); }; askVR(); return; } $('goBox').hidden = true; $('menu').hidden = true; G.fadeTo = 1; }
+    const ok = await G.goPublic(say); retry = start; if (vr) { G.fadeTo = 0; setTimeout(() => { G.fadeTo = null; }, 900); begin(); if (!ok) toast('Не получилось найти сервер. Проверь интернет и попробуй ещё раз.', 'bad'); return; }
+    if (ok) { $('pubStat').textContent = tr('Сервер найден. Нажми «Войти в VR»'); start(); } } finally { b.disabled = false; } };
 $('bJoin').onclick = () => { const c = $('roomCode').value.trim().toUpperCase(); if (!c) { $('netStat').textContent = tr('Впиши код друга'); return; } joinRoom(c); };
 $('bHost').onclick = () => joinRoom(newCode()); try { $('roomCode').value = localStorage.getItem('monkey-room') || ''; } catch (e) { }
 G.onPeerJoin = n => { toast((n || tr('Друг')) + ' ' + tr('зашёл в игру'), 'good'); if (G.pub && !G.waypoint) setTimeout(() => { const id = nearPeer(); if (id && !G.waypoint) toPeer(id); }, 1500); };
